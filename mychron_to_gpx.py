@@ -20,27 +20,47 @@ def parse_osv_timing(osv_file):
     print(f"\n🎥 Lecture OSV pour synchronisation : {osv_file}")
 
     try:
-        result = subprocess.run([
-            'exiftool',
-            '-ee',
-            '-G3',
-            '-api', 'LargeFileSupport=1',
-            '-CreateDate',
-            '-Duration',
-            '-json',
-            osv_file
-        ], capture_output=True, text=True, timeout=30)
+        metadata = None
+        for include_embedded in (False, True):
+            command = ['exiftool']
+            if include_embedded:
+                command.extend(['-ee', '-G3'])
+            command.extend([
+                '-api', 'LargeFileSupport=1',
+                '-CreateDate',
+                '-Duration',
+                '-json',
+                osv_file,
+            ])
 
-        if result.returncode != 0:
-            print(f"❌ Erreur exiftool: {result.stderr}")
+            try:
+                result = subprocess.run(
+                    command, capture_output=True, text=True, timeout=30
+                )
+            except subprocess.TimeoutExpired:
+                if include_embedded:
+                    raise
+                continue
+
+            if result.returncode != 0:
+                if include_embedded:
+                    print(f"❌ Erreur exiftool: {result.stderr}")
+                    return None, None
+                continue
+
+            data = json.loads(result.stdout)
+            if not data:
+                continue
+
+            metadata = data[0]
+            if any(
+                'CreateDate' in key or 'Create Date' in key
+                for key in metadata
+            ):
+                break
+
+        if metadata is None:
             return None, None
-
-        data = json.loads(result.stdout)
-
-        if not data:
-            return None, None
-
-        metadata = data[0]
 
         # Extraire CreateDate
         create_date = None
